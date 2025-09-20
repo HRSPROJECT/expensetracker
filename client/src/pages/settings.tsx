@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Plus, Trash2, Palette } from "lucide-react";
+import { Plus, Trash2, Download, Upload } from "lucide-react";
 import MobileLayout from "@/components/layout/mobile-layout";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { useTheme } from "@/components/ui/theme-provider";
 import { insertCategorySchema } from "@shared/schema";
 import { apiRequest } from "@/lib/queryClient";
+import { localStorageAdapter } from "@/lib/localStorageAdapter";
 import { useToast } from "@/hooks/use-toast";
 import { z } from "zod";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -38,6 +39,7 @@ export default function Settings() {
   const { theme, setTheme } = useTheme();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: categories, isLoading } = useQuery({
     queryKey: ["/api/categories"],
@@ -84,6 +86,57 @@ export default function Settings() {
 
   const onSubmit = (data: FormData) => {
     createCategoryMutation.mutate(data);
+  };
+
+  const handleExportData = () => {
+    try {
+      const data = localStorageAdapter.exportData();
+      const blob = new Blob([data], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `expense-tracker-backup-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      toast({ title: "Success", description: "Data exported successfully" });
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to export data", variant: "destructive" });
+    }
+  };
+
+  const handleImportData = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      try {
+        const content = e.target?.result as string;
+        await localStorageAdapter.importData(content);
+        queryClient.invalidateQueries();
+        toast({ title: "Success", description: "Data imported successfully" });
+      } catch (error) {
+        toast({ title: "Error", description: "Failed to import data. Please check the file format.", variant: "destructive" });
+      }
+    };
+    reader.readAsText(file);
+    
+    // Reset the input
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
+  const handleClearAllData = async () => {
+    try {
+      await localStorageAdapter.clearAllData();
+      queryClient.invalidateQueries();
+      toast({ title: "Success", description: "All data cleared successfully" });
+    } catch (error) {
+      toast({ title: "Error", description: "Failed to clear data", variant: "destructive" });
+    }
   };
 
   if (isLoading) {
@@ -261,6 +314,69 @@ export default function Settings() {
               </div>
             ))}
           </div>
+        </Card>
+
+        {/* Data Management */}
+        <Card className="p-4">
+          <h3 className="font-semibold mb-3" data-testid="title-data-management">Data Management</h3>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Export Data</p>
+                <p className="text-sm text-muted-foreground">Download a backup of all your data</p>
+              </div>
+              <Button 
+                onClick={handleExportData}
+                variant="outline" 
+                size="sm"
+                data-testid="button-export-data"
+              >
+                <Download className="w-4 h-4 mr-2" />
+                Export
+              </Button>
+            </div>
+            
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Import Data</p>
+                <p className="text-sm text-muted-foreground">Restore data from a backup file</p>
+              </div>
+              <Button 
+                onClick={() => fileInputRef.current?.click()}
+                variant="outline" 
+                size="sm"
+                data-testid="button-import-data"
+              >
+                <Upload className="w-4 h-4 mr-2" />
+                Import
+              </Button>
+            </div>
+            
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="font-medium">Clear All Data</p>
+                <p className="text-sm text-muted-foreground">Remove all data and reset to defaults</p>
+              </div>
+              <Button 
+                onClick={handleClearAllData}
+                variant="destructive" 
+                size="sm"
+                data-testid="button-clear-data"
+              >
+                Clear All
+              </Button>
+            </div>
+          </div>
+          
+          {/* Hidden file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json"
+            onChange={handleImportData}
+            className="hidden"
+            data-testid="input-import-file"
+          />
         </Card>
 
         {/* App Information */}
